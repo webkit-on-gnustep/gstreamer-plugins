@@ -1,0 +1,4 @@
+# The plugins this target builds; CI fails if any is missing.
+wsdisplay
+camerad
+audiod

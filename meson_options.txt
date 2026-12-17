@@ -1,0 +1,8 @@
+option('plugindir', type : 'string', value : 'gstreamer-1.0',
+  description : 'Where the plugins go, under the prefix')
+option('wsdisplay', type : 'feature', value : 'auto',
+  description : 'Screen sharing through NextBSD\'s WindowServer (libWindowServerClient)')
+option('camerad', type : 'feature', value : 'auto',
+  description : 'Cameras through NextBSD\'s camerad (libCameraClient)')
+option('audiod', type : 'feature', value : 'auto',
+  description : 'Sound devices and output through NextBSD\'s audiod (OSS)')

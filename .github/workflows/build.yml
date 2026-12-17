@@ -1,0 +1,67 @@
+# Copyright (C) 2026 Joseph Maloney
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Build each target's plugins (scripts/build.sh: cross-built on Linux against
+# webkit-runtime's sysroot and runtime, the GStreamer the engine SDK carries)
+# and check them; on main, replace each target's files on the "continuous"
+# release, which gmake downloads.
+name: Build plugins
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nextbsd-amd64, nextbsd-arm64]
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends clang lld llvm meson ninja-build pkgconf curl zstd ca-certificates git
+      - uses: actions/checkout@v4
+      - name: Build and check
+        run: sh scripts/build.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gstreamer-plugins-${{ matrix.target }}
+          path: out/archives/gstreamer-plugins-${{ matrix.target }}.tar.zst*
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Replace the continuous release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          ls -la artifacts
+          gh release view continuous >/dev/null 2>&1 ||
+            gh release create continuous --prerelease --title "Continuous plugins build" \
+              --notes "The newest plugins from main, one archive per target. gmake downloads them."
+          gh release upload continuous artifacts/* --clobber
