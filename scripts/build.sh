@@ -92,6 +92,15 @@ b=$out/build/$target
 [ ! -e "$b" ] || mv "$b" "$out/build/.old-$target-$$"
 mkdir -p "$b"
 # The runtime's .pc files, then FreeBSD's (libdata), as the runtime's own builds use.
+# Where the plugins find the runtime's GStreamer and GLib when GStreamer loads
+# them (its plugin scanner has nothing else on its search path): installed in
+# <domain>/Library/WebKit/GStreamer, the engine's runtime is in the same
+# domain's Library/Libraries/wpe-webkit-2.0/runtime; then the target's other
+# domains (RUNTIME_DOMAINS: their Libraries folders), for an engine installed
+# in another domain.
+runpath='$ORIGIN/../../Libraries/wpe-webkit-2.0/runtime'
+for d in ${RUNTIME_DOMAINS:-}; do runpath="$runpath:$d/wpe-webkit-2.0/runtime"; done
+
 pc=$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig:$sysroot/usr/libdata/pkgconfig:$sysroot/usr/local/libdata/pkgconfig
 cat >"$b/cross.ini" <<EOC
 [binaries]
@@ -104,7 +113,7 @@ pkg-config = 'pkg-config'
 c_args = ['-fPIC', '-fvisibility=hidden', '-idirafter', '$sysroot/usr/local/include']
 # NextBSD's client libraries need system libraries the FreeBSD sysroot doesn't
 # have; they're there on NextBSD.
-c_link_args = ['-fuse-ld=lld', '-L$sysroot/usr/local/lib', '-Wl,-rpath-link,$sysroot/usr/local/lib', '-Wl,--allow-shlib-undefined']
+c_link_args = ['-fuse-ld=lld', '-L$sysroot/usr/local/lib', '-Wl,-rpath-link,$sysroot/usr/local/lib', '-Wl,--allow-shlib-undefined', '-Wl,-rpath,$runpath']
 
 [properties]
 sys_root = '$sysroot'
@@ -131,7 +140,7 @@ ninja -C "$b/obj"
 DESTDIR=$stage meson install -C "$b/obj" --no-rebuild
 
 # Checks: each listed plugin is there, for this machine, with its plugin
-# description exported, needing only the runtime's GStreamer and GLib, the
+# description exported, finding the runtime (its RUNPATH), needing only the runtime's GStreamer and GLib, the
 # OS and the service library it's for.
 case $ARCH in amd64) machine='X86-64' ;; arm64) machine='AArch64' ;; esac
 readelf=$(command -v llvm-readelf || command -v readelf)
@@ -142,6 +151,8 @@ for p in $want; do
 	"$readelf" -h "$so" | grep -q "Machine:.*$machine" || { echo "build: FAIL: libgst$p.so isn't for $machine"; failed=1; }
 	"$readelf" --dyn-syms -W "$so" | grep -q " gst_plugin_${p}_get_desc$" ||
 		{ echo "build: FAIL: libgst$p.so doesn't export gst_plugin_${p}_get_desc"; failed=1; }
+	rp=$("$readelf" -d "$so" | sed -n 's/.*(RUNPATH).*\[\(.*\)\]/\1/p')
+	[ "$rp" = "$runpath" ] || { echo "build: FAIL: libgst$p.so's RUNPATH is '$rp', not '$runpath'"; failed=1; }
 	for n in $("$readelf" -d "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
 		case $n in
 		libgst*-1.0.so.0|libglib-2.0.so.0|libgobject-2.0.so.0|libgio-2.0.so.0|libgmodule-2.0.so.0) ;;	# the runtime's
