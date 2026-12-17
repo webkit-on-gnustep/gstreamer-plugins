@@ -98,8 +98,16 @@ mkdir -p "$b"
 # domain's Library/Libraries/wpe-webkit-2.0/runtime; then the target's other
 # domains (RUNTIME_DOMAINS: their Libraries folders), for an engine installed
 # in another domain.
+# With RUNTIME_ARCH_DIR (the target's <cpu>-<os>/<combo>), the same again
+# for plugins and an engine installed per architecture (NextBSD Software.app's
+# universal installs): plugins in Library/WebKit/GStreamer/<cpu>-<os>, the
+# engine in Library/Libraries/<RUNTIME_ARCH_DIR>.
 runpath='$ORIGIN/../../Libraries/wpe-webkit-2.0/runtime'
-for d in ${RUNTIME_DOMAINS:-}; do runpath="$runpath:$d/wpe-webkit-2.0/runtime"; done
+[ -z "${RUNTIME_ARCH_DIR:-}" ] || runpath="$runpath:\$ORIGIN/../../../Libraries/$RUNTIME_ARCH_DIR/wpe-webkit-2.0/runtime"
+for d in ${RUNTIME_DOMAINS:-}; do
+	runpath="$runpath:$d/wpe-webkit-2.0/runtime"
+	[ -z "${RUNTIME_ARCH_DIR:-}" ] || runpath="$runpath:$d/$RUNTIME_ARCH_DIR/wpe-webkit-2.0/runtime"
+done
 
 pc=$sysroot$prefix/lib/pkgconfig:$sysroot$prefix/share/pkgconfig:$sysroot/usr/libdata/pkgconfig:$sysroot/usr/local/libdata/pkgconfig
 cat >"$b/cross.ini" <<EOC

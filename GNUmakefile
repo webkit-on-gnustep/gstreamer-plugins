@@ -19,6 +19,14 @@
 # Variables:
 #   PLUGINS=path.tar.zst  use this build instead of downloading one
 #   PLUGINS_RELEASE=name  the release to download from (default: continuous)
+#   PLUGINS_TARGET=t      stage target t's plugins (nextbsd-amd64...) instead
+#                         of this system's
+#   PLUGINS_ARCH_DIR=dir  install into Library/WebKit/GStreamer/<dir> (e.g.
+#                         x86_64-freebsd), so a domain can hold plugins for
+#                         each architecture; WebKit.framework then uses this
+#                         computer's. Unset (the default): GStreamer itself.
+#                         NextBSD's Software.app sets both for its universal
+#                         installs; nothing else needs them.
 
 ifeq ($(GNUSTEP_MAKEFILES),)
   GNUSTEP_MAKEFILES := $(shell gnustep-config --variable=GNUSTEP_MAKEFILES 2>/dev/null)
@@ -33,15 +41,14 @@ PLUGINS_RELEASE ?= continuous
 include $(GNUSTEP_MAKEFILES)/empty.make
 
 PLUGINS_STAGE = $(CURDIR)/obj/plugins
+PLUGINS_DEST = $(MAYBE_DESTDIR)$(GNUSTEP_$(GNUSTEP_INSTALLATION_DOMAIN)_LIBRARY)/WebKit/GStreamer$(if $(PLUGINS_ARCH_DIR),/$(PLUGINS_ARCH_DIR))
 
 after-all::
-	@PLUGINS="$(PLUGINS)" PLUGINS_RELEASE="$(PLUGINS_RELEASE)" \
+	@PLUGINS="$(PLUGINS)" PLUGINS_RELEASE="$(PLUGINS_RELEASE)" PLUGINS_TARGET="$(PLUGINS_TARGET)" \
 	  STAGE="$(PLUGINS_STAGE)" ./scripts/stage.sh
 
 after-install::
-	@STAGE="$(PLUGINS_STAGE)" ./scripts/install.sh \
-	  "$(MAYBE_DESTDIR)$(GNUSTEP_$(GNUSTEP_INSTALLATION_DOMAIN)_LIBRARY)/WebKit/GStreamer"
+	@STAGE="$(PLUGINS_STAGE)" ./scripts/install.sh "$(PLUGINS_DEST)"
 
 after-uninstall::
-	@./scripts/uninstall.sh \
-	  "$(MAYBE_DESTDIR)$(GNUSTEP_$(GNUSTEP_INSTALLATION_DOMAIN)_LIBRARY)/WebKit/GStreamer"
+	@./scripts/uninstall.sh "$(PLUGINS_DEST)"
