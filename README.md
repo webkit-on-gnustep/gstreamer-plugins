@@ -60,7 +60,3 @@ to the `continuous` release from `main`.
 installed) check them on the target with the SDK's GStreamer: what each
 plugin registers and the devices it finds, and live playback through
 `audiodsink` with a change of device mid-stream.
-
-## License
-
-BSD 2-Clause. See [LICENSE](LICENSE).
