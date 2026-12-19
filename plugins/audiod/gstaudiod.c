@@ -337,6 +337,9 @@ struct _GstAudiodSink
   int bytes_per_frame;
   int buffer_bytes;             /* what the device said it holds */
   GstCaps *device_caps;         /* what the open device plays */
+  /* A call falling behind; the streaming thread's only. */
+  gint64 late_since;            /* since when (us), or 0 */
+  GstClockTimeDiff late_by;
 };
 
 enum
@@ -350,6 +353,11 @@ G_DEFINE_TYPE (GstAudiodSink, gst_audiod_sink, GST_TYPE_AUDIO_SINK);
 static GstStaticPadTemplate audiod_sink_template =
 GST_STATIC_PAD_TEMPLATE ("sink", GST_PAD_SINK, GST_PAD_ALWAYS,
     GST_STATIC_CAPS (AUDIOD_CAPS));
+
+/* How far ahead of the device a call that fell behind is put back. */
+#define AUDIOD_CALL_LEAD (30 * GST_MSECOND)
+/* How long it has to have been late for (us): one late burst isn't it. */
+#define AUDIOD_LATE_FOR (100 * 1000)
 
 /* Set up fd as the sink's device is: FALSE if it can't be. */
 static gboolean
@@ -644,6 +652,70 @@ gst_audiod_sink_write (GstAudioSink * asink, gpointer data, guint length)
   return write (fd, data, length);
 }
 
+/* WebKit stamps a call's sound by counting the samples it has pulled, and
+ * loses count whenever its timer is late, so each stall leaves the stream
+ * that much further behind the clock for good. Once it has used up the time
+ * there is before the device reads a buffer, each buffer is partly, then
+ * wholly, too late: static, then silence, until the stream is opened again.
+ * So when a call's sound has kept reaching the ring buffer (nearly) too late
+ * to be read, play it that much later from here on: one short gap, and it
+ * carries on.
+ *
+ * Only for a call: WebKit runs those pipelines on the system clock with a
+ * base time of 0. A file, or a page's Web Audio, which the sink itself
+ * paces, has the usual base time. */
+static GstFlowReturn
+gst_audiod_sink_render (GstBaseSink * bsink, GstBuffer * buffer)
+{
+  GstAudiodSink *self = GST_AUDIOD_SINK (bsink);
+  GstBaseSinkClass *parent = GST_BASE_SINK_CLASS (gst_audiod_sink_parent_class);
+  GstAudioBaseSink *sink = GST_AUDIO_BASE_SINK (bsink);
+  GstAudioRingBuffer *ring = sink->ringbuffer;
+  GstBuffer *moved = NULL;
+  GstFlowReturn ret;
+  gint64 lead, now;
+  gint rate, per_segment;
+
+  if (gst_element_get_base_time (GST_ELEMENT (bsink)) != 0
+      || !gst_base_sink_get_sync (bsink) || ring == NULL)
+    return parent->render (bsink, buffer);
+
+  now = g_get_monotonic_time ();
+  if (self->late_since != 0 && now - self->late_since >= AUDIOD_LATE_FOR) {
+    GstClockTimeDiff offset = gst_base_sink_get_ts_offset (bsink)
+        + AUDIOD_CALL_LEAD + self->late_by;
+
+    GST_INFO_OBJECT (self, "the call's sound is %" GST_STIME_FORMAT
+        " late; now playing it %" GST_STIME_FORMAT " later than stamped",
+        GST_STIME_ARGS (self->late_by), GST_STIME_ARGS (offset));
+    gst_base_sink_set_ts_offset (bsink, offset);
+    self->late_since = 0;
+    /* Not lined up with the samples before it, as a continuous stream is. */
+    buffer = moved = gst_buffer_copy (buffer);
+    GST_BUFFER_FLAG_SET (moved, GST_BUFFER_FLAG_DISCONT);
+  }
+  ret = parent->render (bsink, buffer);
+
+  rate = GST_AUDIO_INFO_RATE (&ring->spec.info);
+  per_segment = ring->samples_per_seg;
+  if (ret == GST_FLOW_OK && rate > 0 && sink->next_sample != (guint64) - 1) {
+    /* From what the device reads next to where this buffer began. */
+    lead = (gint64) sink->next_sample
+        - (gint64) (gst_buffer_get_size (buffer) / GST_AUDIO_INFO_BPF (&ring->spec.info))
+        - (gint64) gst_audio_ring_buffer_samples_done (ring);
+    if (lead >= 2 * per_segment) {
+      self->late_since = 0;
+    } else {
+      if (self->late_since == 0)
+        self->late_since = now;
+      self->late_by = -lead * (gint64) GST_SECOND / rate;
+    }
+  }
+  if (moved != NULL)
+    gst_buffer_unref (moved);
+  return ret;
+}
+
 static guint
 gst_audiod_sink_delay (GstAudioSink * asink)
 {
@@ -698,6 +770,7 @@ gst_audiod_sink_class_init (GstAudiodSinkClass * klass)
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
   basesink_class->get_caps = gst_audiod_sink_get_caps;
+  basesink_class->render = gst_audiod_sink_render;
   sink_class->open = gst_audiod_sink_open;
   sink_class->prepare = gst_audiod_sink_prepare;
   sink_class->unprepare = gst_audiod_sink_unprepare;
