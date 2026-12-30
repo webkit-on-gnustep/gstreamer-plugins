@@ -18,7 +18,8 @@
 #
 # Variables:
 #   PLUGINS=path.tar.zst  use this build instead of downloading one
-#   PLUGINS_RELEASE=name  the release to download from (default: continuous)
+#   PLUGINS_RELEASE=name  the release to download from (default: continuous;
+#                         beta-27.0 on NextBSD 27.0, see scripts/stage.sh)
 #   PLUGINS_TARGET=t      stage target t's plugins (nextbsd-amd64...) instead
 #                         of this system's
 #   PLUGINS_ARCH_DIR=dir  install into Library/WebKit/GStreamer/<dir> (e.g.
@@ -36,7 +37,7 @@ ifeq ($(GNUSTEP_MAKEFILES),)
 endif
 
 PACKAGE_NAME = webkit-gstreamer-plugins
-PLUGINS_RELEASE ?= continuous
+PLUGINS_RELEASE ?=
 
 include $(GNUSTEP_MAKEFILES)/empty.make
 
