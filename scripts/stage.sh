@@ -30,7 +30,19 @@ if [ -n "${PLUGINS:-}" ]; then
 	archive=$PLUGINS
 	[ -f "$archive" ] || die "no $archive"
 else
-	base=https://github.com/webkit-on-gnustep/gstreamer-plugins/releases/download/${PLUGINS_RELEASE:-continuous}
+	release=${PLUGINS_RELEASE:-continuous}
+	# NextBSD 27.0 (Beta) keeps the plugins it shipped with: below 27.1
+	# (kern.osreldate 2701000) the default is the frozen beta-27.0 release,
+	# never rebuilt. Transitional: remove this, and the beta-27.0 release,
+	# once Beta moves to 27.1.
+	if [ -z "${PLUGINS_RELEASE:-}" ] && [ "$(sysctl -n kern.ostype 2>/dev/null)" = NextBSD ]; then
+		osreldate=$(sysctl -n kern.osreldate 2>/dev/null) || osreldate=0
+		if [ "${osreldate:-0}" -lt 2701000 ]; then
+			release=beta-27.0
+		fi
+	fi
+	base=https://github.com/webkit-on-gnustep/gstreamer-plugins/releases/download/$release
+	say "downloading from release $release"
 	download() {
 		if command -v fetch >/dev/null 2>&1; then fetch -q -o "$2" "$1"; else curl -fsSL -o "$2" "$1"; fi
 	}
